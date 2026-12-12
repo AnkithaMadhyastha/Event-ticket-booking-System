@@ -3,8 +3,13 @@ from fastapi import FastAPI, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
+from datetime import datetime
+from pydantic import Field
+from app.dependencies import get_current_admin
+
 from app.database import engine, Base, get_db
 from app import models
+from app.models import Event
 from app.dependencies import get_current_user
 from app.security import (
     hash_password,
@@ -24,6 +29,13 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+class EventCreate(BaseModel):
+    title: str = Field(min_length=3)
+    description: str | None = None
+    venue: str = Field(min_length=2)
+    event_date: datetime
+    total_seats: int = Field(gt=0)
 
 @app.post("/api/auth/register", status_code=201)
 def register(request: RegisterRequest, db: Session = Depends(get_db)):
@@ -83,4 +95,50 @@ def get_my_profile(
         "id": current_user.id,
         "email": current_user.email,
         "is_admin": current_user.is_admin
+    }
+
+@app.get("/api/events")
+def get_events(db: Session = Depends(get_db)):
+    events = db.query(models.Event).all()
+
+    return [
+        {
+            "id": event.id,
+            "title": event.title,
+            "description": event.description,
+            "venue": event.venue,
+            "event_date": event.event_date,
+            "total_seats": event.total_seats,
+            "available_seats": event.available_seats
+        }
+        for event in events
+    ]
+
+@app.post("/api/events", status_code=201)
+def create_event(
+    request: EventCreate,
+    db: Session = Depends(get_db),
+    current_admin: models.User = Depends(get_current_admin)
+):
+    new_event = models.Event(
+        title=request.title,
+        description=request.description,
+        venue=request.venue,
+        event_date=request.event_date,
+        total_seats=request.total_seats,
+        available_seats=request.total_seats
+    )
+
+    db.add(new_event)
+    db.commit()
+    db.refresh(new_event)
+
+    return {
+        "id": new_event.id,
+        "title": new_event.title,
+        "description": new_event.description,
+        "venue": new_event.venue,
+        "event_date": new_event.event_date,
+        "total_seats": new_event.total_seats,
+        "available_seats": new_event.available_seats
     }
