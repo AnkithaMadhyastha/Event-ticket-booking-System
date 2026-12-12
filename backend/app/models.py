@@ -1,8 +1,15 @@
 
-from sqlalchemy import Column, Integer, String ,Boolean
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Boolean,
+    DateTime,
+    Text,
+    ForeignKey,
+    Float
+)
 from app.database import Base
-from sqlalchemy import ForeignKey
 from datetime import datetime
 
 
@@ -14,6 +21,7 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     is_admin = Column(Boolean, default=False, nullable=False)
 
+
 class Event(Base):
     __tablename__ = "events"
 
@@ -24,16 +32,27 @@ class Event(Base):
     event_date = Column(DateTime, nullable=False)
     total_seats = Column(Integer, nullable=False)
     available_seats = Column(Integer, nullable=False)
+    ticket_price = Column(Float, default=0.0, nullable=False)
+
 
 class Booking(Base):
     __tablename__ = "bookings"
 
     id = Column(Integer, primary_key=True, index=True)
-
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
-
     quantity = Column(Integer, nullable=False)
     status = Column(String, default="confirmed", nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    booking_id = Column(Integer, ForeignKey("bookings.id"), nullable=False)
+    amount = Column(Float, nullable=False)
+    status = Column(String, default="pending", nullable=False)
+    payment_method = Column(String, nullable=True)
+    transaction_id = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

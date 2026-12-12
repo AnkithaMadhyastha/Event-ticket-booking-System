@@ -37,6 +37,7 @@ class EventCreate(BaseModel):
     venue: str = Field(min_length=2)
     event_date: datetime
     total_seats: int = Field(gt=0)
+    ticket_price: float = Field(default=0.0, ge=0)
 
 class EventUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3)
@@ -44,6 +45,7 @@ class EventUpdate(BaseModel):
     venue: str | None = Field(default=None, min_length=2)
     event_date: datetime | None = None
     total_seats: int | None = Field(default=None, gt=0)
+    ticket_price: float | None = Field(default=None, ge=0)
 
 @app.post("/api/auth/register", status_code=201)
 def register(request: RegisterRequest, db: Session = Depends(get_db)):
@@ -229,7 +231,8 @@ def create_event(
         venue=request.venue,
         event_date=request.event_date,
         total_seats=request.total_seats,
-        available_seats=request.total_seats
+        available_seats=request.total_seats,
+        ticket_price=request.ticket_price
     )
 
     db.add(new_event)
