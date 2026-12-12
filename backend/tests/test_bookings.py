@@ -1,3 +1,4 @@
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -105,6 +106,8 @@ def test_user_can_book_tickets(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Python Conference",
         description="Technology event",
         venue="Bengaluru",
@@ -138,6 +141,8 @@ def test_booking_rejected_when_seats_insufficient(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Python Conference",
         description="Technology event",
         venue="Bengaluru",
@@ -175,6 +180,8 @@ def test_booking_reduces_available_seats(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="AI Conference",
         description="AI Technology",
         venue="Bengaluru",
@@ -210,6 +217,8 @@ def test_user_cannot_create_duplicate_active_booking(booking_client, user_header
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Python Conference",
         description="Technology event",
         venue="Bengaluru",
@@ -245,6 +254,8 @@ def test_user_can_view_own_bookings(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="AI Conference",
         description="AI Technology",
         venue="Bengaluru",
@@ -282,6 +293,8 @@ def test_user_cannot_view_other_users_bookings(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="AI Conference",
         description="AI Technology",
         venue="Bengaluru",
@@ -333,6 +346,8 @@ def test_user_can_cancel_booking(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="AI Conference",
         description="AI Technology",
         venue="Bengaluru",
@@ -385,6 +400,8 @@ def test_user_cannot_cancel_other_users_booking(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="AI Conference",
         description="AI Technology",
         venue="Bengaluru",
@@ -432,6 +449,8 @@ def test_user_cannot_cancel_booking_twice(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="AI Conference",
         description="AI Technology",
         venue="Bengaluru",
@@ -472,6 +491,8 @@ def test_booking_more_than_available_seats(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Python Conference",
         description="Technology event",
         venue="Bengaluru",
@@ -501,6 +522,8 @@ def test_booking_rejected_when_event_is_full(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Full Event",
         description="No seats available",
         venue="Bengaluru",
@@ -529,6 +552,8 @@ def test_cancellation_restores_available_seats(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Python Conference",
         description="Technology event",
         venue="Bengaluru",
@@ -616,6 +641,8 @@ def test_available_seats_never_become_negative(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Seat Limit Event",
         description="Testing seat limits",
         venue="Bengaluru",
@@ -662,9 +689,11 @@ def test_payment_success_confirms_booking(booking_client, user_headers):
 
 def create_test_event(db, price=500.0, seats=100):
     event = models.Event(
+        event_code=f"TEST{int(datetime.now().timestamp() * 1000000)}",
         title="Payment Test Event",
         description="Testing payments",
         venue="Bengaluru",
+        category="conference",
         event_date=datetime.now() + timedelta(days=10),
         total_seats=seats,
         available_seats=seats,
@@ -674,7 +703,6 @@ def create_test_event(db, price=500.0, seats=100):
     db.commit()
     db.refresh(event)
     return event.id
-
 
 def test_payment_success_confirms_booking(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
@@ -1245,6 +1273,8 @@ def test_user_cannot_cancel_paid_booking(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
 
     event = models.Event(
+        event_code=f"TEST-{uuid.uuid4().hex[:8].upper()}",
+        category="conference",
         title="Paid Conference",
         description="Technology event",
         venue="Bengaluru",
@@ -1497,4 +1527,91 @@ def test_duplicate_payment_verification_does_not_generate_tickets(
     ).all()
 
     assert len(tickets) == 2
+    db.close()
+
+def test_upcoming_events_excludes_past_events(booking_client):
+    db = next(app.dependency_overrides[get_db]())
+
+    future_id = create_test_event(db)
+
+    past_event = models.Event(
+        event_code=f"PAST-{uuid.uuid4().hex[:8].upper()}",
+        title="Past Conference",
+        description="Already completed",
+        venue="Mangalore",
+        category="conference",
+        event_date=datetime.now() - timedelta(days=5),
+        total_seats=50,
+        available_seats=50,
+        ticket_price=300
+    )
+    db.add(past_event)
+    db.commit()
+    past_id = past_event.id
+    db.close()
+
+    response = booking_client.get("/api/events/upcoming")
+
+    assert response.status_code == 200
+    event_ids = [event["id"] for event in response.json()]
+    assert future_id in event_ids
+    assert past_id not in event_ids
+
+
+def test_assignment_booking_route_and_booking_history(
+    booking_client, user_headers
+):
+    db = next(app.dependency_overrides[get_db]())
+    event_id = create_test_event(db, price=250, seats=10)
+    db.close()
+
+    response = booking_client.post(
+        f"/api/events/{event_id}/book",
+        headers=user_headers,
+        json={"tickets": 2}
+    )
+
+    assert response.status_code == 201
+    assert response.json()["quantity"] == 2
+    assert response.json()["total_price"] == 500
+
+    history = booking_client.get(
+        "/api/bookings/me",
+        headers=user_headers
+    )
+
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    assert history.json()[0]["total_price"] == 500
+
+
+def test_assignment_cancel_route_restores_seats(
+    booking_client, user_headers
+):
+    db = next(app.dependency_overrides[get_db]())
+    event_id = create_test_event(db, seats=10)
+    db.close()
+
+    booking = booking_client.post(
+        f"/api/events/{event_id}/book",
+        headers=user_headers,
+        json={"tickets": 2}
+    )
+    assert booking.status_code == 201
+
+    booking_id = booking.json()["id"]
+
+    response = booking_client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=user_headers
+    )
+
+    assert response.status_code == 200
+
+    db = next(app.dependency_overrides[get_db]())
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id
+    ).first()
+
+    assert event.available_seats == 10
     db.close()

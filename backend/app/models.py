@@ -29,6 +29,8 @@ class Event(Base):
     title = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     venue = Column(String, nullable=False)
+    event_code = Column(String, unique=True, nullable=False, index=True)
+    category = Column(String, nullable=False)
     event_date = Column(DateTime, nullable=False)
     total_seats = Column(Integer, nullable=False)
     available_seats = Column(Integer, nullable=False)
@@ -42,6 +44,7 @@ class Booking(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
     quantity = Column(Integer, nullable=False)
+    total_price = Column(Float, nullable=False, default=0.0)
     status = Column(String, default="pending", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

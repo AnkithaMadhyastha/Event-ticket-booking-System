@@ -84,7 +84,9 @@ def test_event_creation_requires_authentication(event_client):
             "description": "Technology event",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -102,7 +104,9 @@ def test_event_creation_rejects_zero_seats(event_client, admin_headers):
             "description": "Technology event",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 0
+            "total_seats": 0,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -135,7 +139,9 @@ def test_normal_user_cannot_create_event(event_client):
             "description": "Technology event",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -152,7 +158,9 @@ def test_admin_can_create_event(event_client, admin_headers):
             "description": "A conference for Python developers",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -175,7 +183,9 @@ def test_get_event_by_id(event_client, admin_headers):
             "description": "Python developers meetup",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -206,7 +216,9 @@ def test_admin_can_update_event(event_client, admin_headers):
             "description": "Python meetup",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -234,7 +246,9 @@ def test_normal_user_cannot_update_event(event_client, admin_headers):
             "description": "Python meetup",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -276,7 +290,9 @@ def test_admin_can_delete_event(event_client, admin_headers):
             "description": "Python meetup",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -308,7 +324,9 @@ def test_normal_user_cannot_delete_event(event_client, admin_headers):
             "description": "Python meetup",
             "venue": "Bengaluru",
             "event_date": "2027-01-15T10:00:00",
-            "total_seats": 100
+            "total_seats": 100,
+            "event_code": "PYCONF2027",
+            "category": "conference",
         }
     )
 
@@ -353,3 +371,254 @@ def test_update_nonexistent_event_returns_404(event_client, admin_headers):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Event not found"
+
+
+def test_admin_can_create_event_with_code_and_category(
+    event_client, admin_headers
+):
+    client, _ = event_client
+
+    response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "TECH2027",
+            "title": "Technology Summit",
+            "description": "Technology event",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["event_code"] == "TECH2027"
+    assert data["category"] == "conference"
+
+
+def test_duplicate_event_code_is_rejected(
+    event_client, admin_headers
+):
+    client, _ = event_client
+
+    event_data = {
+        "event_code": "TECH2027",
+        "title": "Technology Summit",
+        "venue": "Bengaluru",
+        "category": "conference",
+        "event_date": "2027-05-15T10:00:00",
+        "total_seats": 100,
+        "ticket_price": 500
+    }
+
+    first = client.post(
+        "/api/events", headers=admin_headers, json=event_data
+    )
+    assert first.status_code == 201
+
+    second = client.post(
+        "/api/events", headers=admin_headers, json=event_data
+    )
+
+    assert second.status_code == 409
+    assert second.json()["detail"] == "Event code already exists"
+
+
+def test_event_creation_requires_event_code(
+    event_client, admin_headers
+):
+    client, _ = event_client
+
+    response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Technology Summit",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    assert response.status_code == 422
+
+
+def test_event_creation_requires_category(
+    event_client, admin_headers
+):
+    client, _ = event_client
+
+    response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "TECH2027",
+            "title": "Technology Summit",
+            "venue": "Bengaluru",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    assert response.status_code == 422
+
+
+def test_admin_can_update_event_code_and_category(
+    event_client, admin_headers
+):
+    client, _ = event_client
+
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "TECH2027",
+            "title": "Technology Summit",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    event_id = create_response.json()["id"]
+
+    response = client.put(
+        f"/api/events/{event_id}",
+        headers=admin_headers,
+        json={
+            "event_code": "AI2027",
+            "category": "workshop"
+        }
+    )
+
+    assert response.status_code == 200
+    assert response.json()["event_code"] == "AI2027"
+    assert response.json()["category"] == "workshop"
+
+
+def test_updating_event_to_duplicate_code_is_rejected(
+    event_client, admin_headers
+):
+    client, _ = event_client
+
+    first = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "TECH2027",
+            "title": "Technology Summit",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    second = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "AI2027",
+            "title": "AI Workshop",
+            "venue": "Mysuru",
+            "category": "workshop",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 50
+        }
+    )
+
+    second_id = second.json()["id"]
+
+    response = client.put(
+        f"/api/events/{second_id}",
+        headers=admin_headers,
+        json={"event_code": "TECH2027"}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Event code already exists"
+
+def test_search_events_by_title(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "PYTHON2027",
+            "title": "Python Developer Conference",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "JAVA2027",
+            "title": "Java Workshop",
+            "venue": "Mysuru",
+            "category": "workshop",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 50,
+            "ticket_price": 300
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={"name": "Python"}
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["title"] == "Python Developer Conference"
+
+def test_search_events_by_venue(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "TECH2027",
+            "title": "Technology Summit",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "MUSIC2027",
+            "title": "Music Festival",
+            "venue": "Mysuru",
+            "category": "festival",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 200,
+            "ticket_price": 800
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={"venue": "Bengaluru"}
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["venue"] == "Bengaluru"

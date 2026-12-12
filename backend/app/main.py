@@ -56,17 +56,22 @@ class LoginRequest(BaseModel):
     password: str
 
 class EventCreate(BaseModel):
+    event_code: str = Field(min_length=3)
     title: str = Field(min_length=3)
     description: str | None = None
     venue: str = Field(min_length=2)
+    category: str = Field(min_length=2)
     event_date: datetime
     total_seats: int = Field(gt=0)
     ticket_price: float = Field(default=0.0, ge=0)
 
+
 class EventUpdate(BaseModel):
+    event_code: str | None = Field(default=None, min_length=3)
     title: str | None = Field(default=None, min_length=3)
     description: str | None = None
     venue: str | None = Field(default=None, min_length=2)
+    category: str | None = Field(default=None, min_length=2)
     event_date: datetime | None = None
     total_seats: int | None = Field(default=None, gt=0)
     ticket_price: float | None = Field(default=None, ge=0)
@@ -75,6 +80,9 @@ class PaymentVerification(BaseModel):
     razorpay_order_id: str
     razorpay_payment_id: str
     razorpay_signature: str
+
+class AddSeatsRequest(BaseModel):
+    seats: int = Field(gt=0)
 
 @app.post("/api/auth/register", status_code=201)
 def register(request: RegisterRequest, db: Session = Depends(get_db)):
@@ -143,15 +151,105 @@ def get_events(db: Session = Depends(get_db)):
     return [
         {
             "id": event.id,
+            "event_code": event.event_code,
             "title": event.title,
             "description": event.description,
             "venue": event.venue,
+            "category": event.category,
             "event_date": event.event_date,
             "total_seats": event.total_seats,
-            "available_seats": event.available_seats
+            "available_seats": event.available_seats,
+            "ticket_price": event.ticket_price
         }
         for event in events
     ]
+@app.get("/api/events/search")
+def search_events(
+    name: str | None = None,
+    venue: str | None = None,
+    category: str | None = None,
+    min_price: float | None = None,
+    max_price: float | None = None,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Event)
+
+    if name:
+        query = query.filter(
+            models.Event.title.ilike(f"%{name}%")
+        )
+
+    if venue:
+        query = query.filter(
+            models.Event.venue.ilike(f"%{venue}%")
+        )
+
+    if category:
+        query = query.filter(
+            models.Event.category.ilike(f"%{category}%")
+        )
+
+    if min_price is not None:
+        query = query.filter(
+            models.Event.ticket_price >= min_price
+        )
+
+    if max_price is not None:
+        query = query.filter(
+            models.Event.ticket_price <= max_price
+        )
+
+    if start_date:
+        query = query.filter(
+            models.Event.event_date >= start_date
+        )
+
+    if end_date:
+        query = query.filter(
+            models.Event.event_date <= end_date
+        )
+
+    events = query.all()
+
+    return [
+        {
+            "id": event.id,
+            "event_code": event.event_code,
+            "title": event.title,
+            "description": event.description,
+            "venue": event.venue,
+            "category": event.category,
+            "event_date": event.event_date,
+            "total_seats": event.total_seats,
+            "available_seats": event.available_seats,
+            "ticket_price": event.ticket_price
+        }
+        for event in events
+    ]
+@app.get("/api/events/upcoming")
+def get_upcoming_events(db: Session = Depends(get_db)):
+    events = db.query(models.Event).filter(
+        models.Event.event_date >= datetime.now()
+    ).order_by(models.Event.event_date.asc()).all()
+
+    return [
+        {
+            "id": event.id,
+            "event_code": event.event_code,
+            "title": event.title,
+            "description": event.description,
+            "venue": event.venue,
+            "category": event.category,
+            "event_date": event.event_date,
+            "total_seats": event.total_seats,
+            "available_seats": event.available_seats,
+            "ticket_price": event.ticket_price
+        }
+        for event in events
+    ]
+
 @app.get("/api/events/{event_id}")
 def get_event(
     event_id: int,
@@ -169,12 +267,15 @@ def get_event(
 
     return {
         "id": event.id,
+        "event_code": event.event_code,
         "title": event.title,
         "description": event.description,
         "venue": event.venue,
+        "category": event.category,
         "event_date": event.event_date,
         "total_seats": event.total_seats,
-        "available_seats": event.available_seats
+        "available_seats": event.available_seats,
+        "ticket_price": event.ticket_price
     }
 
 @app.put("/api/events/{event_id}")
@@ -195,6 +296,19 @@ def update_event(
         )
 
     update_data = event_data.model_dump(exclude_unset=True)
+
+    # Check whether the new event code belongs to another event.
+    if "event_code" in update_data:
+        existing_event = db.query(models.Event).filter(
+            models.Event.event_code == update_data["event_code"],
+            models.Event.id != event_id
+        ).first()
+
+        if existing_event:
+            raise HTTPException(
+                status_code=409,
+                detail="Event code already exists"
+            )
 
     # Preserve the number of seats already booked.
     if "total_seats" in update_data:
@@ -217,10 +331,43 @@ def update_event(
 
     return {
         "id": event.id,
+        "event_code": event.event_code,
         "title": event.title,
         "description": event.description,
         "venue": event.venue,
+        "category": event.category,
         "event_date": event.event_date,
+        "total_seats": event.total_seats,
+        "available_seats": event.available_seats,
+        "ticket_price": event.ticket_price
+    }
+
+@app.post("/api/events/{event_id}/add-seats")
+def add_event_seats(
+    event_id: int,
+    request: AddSeatsRequest,
+    db: Session = Depends(get_db),
+    current_admin=Depends(get_current_admin)
+):
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id
+    ).first()
+
+    if not event:
+        raise HTTPException(
+            status_code=404,
+            detail="Event not found"
+        )
+
+    event.total_seats += request.seats
+    event.available_seats += request.seats
+
+    db.commit()
+    db.refresh(event)
+
+    return {
+        "message": "Seats added successfully",
+        "event_id": event.id,
         "total_seats": event.total_seats,
         "available_seats": event.available_seats
     }
@@ -254,10 +401,23 @@ def create_event(
     db: Session = Depends(get_db),
     current_admin: models.User = Depends(get_current_admin)
 ):
+    # Check whether the event code already exists.
+    existing_event = db.query(models.Event).filter(
+        models.Event.event_code == request.event_code
+    ).first()
+
+    if existing_event:
+        raise HTTPException(
+            status_code=409,
+            detail="Event code already exists"
+        )
+
     new_event = models.Event(
+        event_code=request.event_code,
         title=request.title,
         description=request.description,
         venue=request.venue,
+        category=request.category,
         event_date=request.event_date,
         total_seats=request.total_seats,
         available_seats=request.total_seats,
@@ -270,20 +430,39 @@ def create_event(
 
     return {
         "id": new_event.id,
+        "event_code": new_event.event_code,
         "title": new_event.title,
         "description": new_event.description,
         "venue": new_event.venue,
+        "category": new_event.category,
         "event_date": new_event.event_date,
         "total_seats": new_event.total_seats,
-        "available_seats": new_event.available_seats
+        "available_seats": new_event.available_seats,
+        "ticket_price": new_event.ticket_price
     }
 
 class BookingCreate(BaseModel):
     event_id: int
     quantity: int = Field(gt=0)
 
+class EventBookingCreate(BaseModel):
+    tickets: int = Field(gt=0)
 
-
+@app.post("/api/events/{event_id}/book", status_code=201)
+def book_event(
+    event_id: int,
+    booking_data: EventBookingCreate,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    return create_booking(
+        BookingCreate(
+            event_id=event_id,
+            quantity=booking_data.tickets
+        ),
+        current_user,
+        db
+    )
 
 @app.post("/api/bookings", status_code=201)
 def create_booking(
@@ -300,6 +479,11 @@ def create_booking(
         raise HTTPException(
             status_code=404,
             detail="Event not found"
+        )
+    if event.event_date <= datetime.now():
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot book tickets for past events"
         )
 
     # Prevent duplicate pending or confirmed bookings.
@@ -341,6 +525,7 @@ def create_booking(
         user_id=current_user.id,
         event_id=booking_data.event_id,
         quantity=booking_data.quantity,
+        total_price=amount,
         status="pending"
     )
 
@@ -371,7 +556,9 @@ def create_booking(
         "event_id": booking.event_id,
         "quantity": booking.quantity,
         "status": booking.status,
+
         "created_at": booking.created_at,
+        "total_price": booking.total_price,
         "payment": {
             "id": payment.id,
             "amount": payment.amount,
@@ -380,6 +567,7 @@ def create_booking(
     }
 
 @app.get("/api/bookings/my")
+@app.get("/api/bookings/me")
 def get_my_bookings(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -395,7 +583,8 @@ def get_my_bookings(
             "event_id": booking.event_id,
             "quantity": booking.quantity,
             "status": booking.status,
-            "created_at": booking.created_at
+            "created_at": booking.created_at,
+            "total_price": booking.total_price
         }
         for booking in bookings
     ]
@@ -403,6 +592,7 @@ def get_my_bookings(
 
 
 @app.delete("/api/bookings/{booking_id}")
+@app.post("/api/bookings/{booking_id}/cancel")
 def cancel_booking(
     booking_id: int,
     current_user: models.User = Depends(get_current_user),
@@ -418,7 +608,15 @@ def cancel_booking(
             status_code=404,
             detail="Booking not found"
         )
+    event = db.query(models.Event).filter(
+        models.Event.id == booking.event_id
+    ).first()
 
+    if event and event.event_date <= datetime.now():
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot cancel booking after the event has started"
+        )
     if booking.status == "cancelled":
         raise HTTPException(
             status_code=409,
