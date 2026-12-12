@@ -163,3 +163,193 @@ def test_admin_can_create_event(event_client, admin_headers):
     assert data["title"] == "Python Developer Conference"
     assert data["total_seats"] == 100
     assert data["available_seats"] == 100
+
+def test_get_event_by_id(event_client, admin_headers):
+    client, _ = event_client
+
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Python Conference",
+            "description": "Python developers meetup",
+            "venue": "Bengaluru",
+            "event_date": "2027-01-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    event_id = create_response.json()["id"]
+
+    response = client.get(f"/api/events/{event_id}")
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Python Conference"
+    assert response.json()["available_seats"] == 100
+
+def test_get_nonexistent_event_returns_404(event_client):
+    client, _ = event_client
+
+    response = client.get("/api/events/9999")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Event not found"
+
+def test_admin_can_update_event(event_client, admin_headers):
+    client, _ = event_client
+
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Python Conference",
+            "description": "Python meetup",
+            "venue": "Bengaluru",
+            "event_date": "2027-01-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    event_id = create_response.json()["id"]
+
+    response = client.put(
+        f"/api/events/{event_id}",
+        headers=admin_headers,
+        json={"title": "Advanced Python Conference"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Advanced Python Conference"
+    assert response.json()["total_seats"] == 100
+
+def test_normal_user_cannot_update_event(event_client, admin_headers):
+    client, TestingSessionLocal = event_client
+
+    # Create an event as admin
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Python Conference",
+            "description": "Python meetup",
+            "venue": "Bengaluru",
+            "event_date": "2027-01-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    event_id = create_response.json()["id"]
+
+    # Create a normal user
+    db = TestingSessionLocal()
+    user = models.User(
+        email="normaluser@example.com",
+        hashed_password=hash_password("user12345"),
+        is_admin=False
+    )
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token({"sub": str(user.id)})
+    db.close()
+
+    # Attempt to update the event
+    response = client.put(
+        f"/api/events/{event_id}",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"title": "Unauthorized Update"}
+    )
+
+    assert response.status_code == 403
+
+def test_admin_can_delete_event(event_client, admin_headers):
+    client, _ = event_client
+
+    # Create an event
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Python Conference",
+            "description": "Python meetup",
+            "venue": "Bengaluru",
+            "event_date": "2027-01-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    event_id = create_response.json()["id"]
+
+    # Delete the event
+    response = client.delete(
+        f"/api/events/{event_id}",
+        headers=admin_headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "Event deleted successfully"
+
+    # Verify that the event no longer exists
+    get_response = client.get(f"/api/events/{event_id}")
+
+    assert get_response.status_code == 404
+
+def test_normal_user_cannot_delete_event(event_client, admin_headers):
+    client, TestingSessionLocal = event_client
+
+    # Admin creates an event
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "title": "Python Conference",
+            "description": "Python meetup",
+            "venue": "Bengaluru",
+            "event_date": "2027-01-15T10:00:00",
+            "total_seats": 100
+        }
+    )
+
+    event_id = create_response.json()["id"]
+
+    # Create a normal user
+    db = TestingSessionLocal()
+
+    user = models.User(
+        email="deleteuser@example.com",
+        hashed_password=hash_password("user12345"),
+        is_admin=False
+    )
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token({"sub": str(user.id)})
+    db.close()
+
+    # Normal user attempts deletion
+    response = client.delete(
+        f"/api/events/{event_id}",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 403
+
+    # Confirm event still exists
+    get_response = client.get(f"/api/events/{event_id}")
+    assert get_response.status_code == 200
+
+def test_update_nonexistent_event_returns_404(event_client, admin_headers):
+    client, _ = event_client
+
+    response = client.put(
+        "/api/events/9999",
+        headers=admin_headers,
+        json={"title": "Updated Conference"}
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Event not found"

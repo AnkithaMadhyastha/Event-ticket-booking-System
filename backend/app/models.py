@@ -2,6 +2,8 @@
 from sqlalchemy import Column, Integer, String ,Boolean
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
 from app.database import Base
+from sqlalchemy import ForeignKey
+from datetime import datetime
 
 
 class User(Base):
@@ -22,3 +24,16 @@ class Event(Base):
     event_date = Column(DateTime, nullable=False)
     total_seats = Column(Integer, nullable=False)
     available_seats = Column(Integer, nullable=False)
+
+class Booking(Base):
+    __tablename__ = "bookings"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
+
+    quantity = Column(Integer, nullable=False)
+    status = Column(String, default="confirmed", nullable=False)
+
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
