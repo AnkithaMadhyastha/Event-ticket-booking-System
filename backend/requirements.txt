@@ -6,3 +6,6 @@ pwdlib[argon2]
 python-jose[cryptography]
 pytest
 httpx
+razorpay
+python-dotenv
+qrcode[pil]

@@ -42,8 +42,9 @@ class Booking(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
     quantity = Column(Integer, nullable=False)
-    status = Column(String, default="confirmed", nullable=False)
+    status = Column(String, default="pending", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
 
 
 class Payment(Base):
@@ -55,4 +56,16 @@ class Payment(Base):
     status = Column(String, default="pending", nullable=False)
     payment_method = Column(String, nullable=True)
     transaction_id = Column(String, nullable=True)
+    razorpay_order_id = Column(String, unique=True, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+class Ticket(Base):
+    __tablename__ = "tickets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    booking_id = Column(Integer, ForeignKey("bookings.id"), nullable=False)
+    ticket_code = Column(String, unique=True, nullable=False, index=True)
+    qr_code_data = Column(Text, nullable=False)
+    is_used = Column(Boolean, default=False, nullable=False)
+    used_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

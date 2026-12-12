@@ -7,7 +7,19 @@ from datetime import datetime
 from pydantic import Field
 from app.dependencies import get_current_admin
 from app.models import Booking
+import os
+import razorpay
+from dotenv import load_dotenv
+import qrcode
+import io
+import base64
+import uuid
+import smtplib
+import os
+import base64
 
+from email.message import EmailMessage
+from fastapi import BackgroundTasks
 from app.database import engine, Base, get_db
 from app import models
 from app.models import Event
@@ -17,8 +29,20 @@ from app.security import (
     verify_password,
     create_access_token
 )
-
+load_dotenv()
 app = FastAPI()
+
+def get_razorpay_client():
+    key_id = os.getenv("RAZORPAY_KEY_ID")
+    key_secret = os.getenv("RAZORPAY_KEY_SECRET")
+
+    if not key_id or not key_secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Razorpay credentials are not configured"
+        )
+
+    return razorpay.Client(auth=(key_id, key_secret))
 
 Base.metadata.create_all(bind=engine)
 
@@ -46,6 +70,11 @@ class EventUpdate(BaseModel):
     event_date: datetime | None = None
     total_seats: int | None = Field(default=None, gt=0)
     ticket_price: float | None = Field(default=None, ge=0)
+
+class PaymentVerification(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
 
 @app.post("/api/auth/register", status_code=201)
 def register(request: RegisterRequest, db: Session = Depends(get_db)):
@@ -255,6 +284,7 @@ class BookingCreate(BaseModel):
 
 
 
+
 @app.post("/api/bookings", status_code=201)
 def create_booking(
     booking_data: BookingCreate,
@@ -266,11 +296,17 @@ def create_booking(
         models.Event.id == booking_data.event_id
     ).first()
 
-    # Prevent duplicate active bookings.
+    if not event:
+        raise HTTPException(
+            status_code=404,
+            detail="Event not found"
+        )
+
+    # Prevent duplicate pending or confirmed bookings.
     existing_booking = db.query(models.Booking).filter(
         models.Booking.user_id == current_user.id,
         models.Booking.event_id == booking_data.event_id,
-        models.Booking.status == "confirmed"
+        models.Booking.status.in_(["pending", "confirmed"])
     ).first()
 
     if existing_booking:
@@ -279,13 +315,7 @@ def create_booking(
             detail="You already have an active booking for this event"
         )
 
-    if not event:
-        raise HTTPException(
-            status_code=404,
-            detail="Event not found"
-        )
-
-    # Atomically reserve seats only if enough are available.
+    # Reserve seats.
     updated = db.query(models.Event).filter(
         models.Event.id == booking_data.event_id,
         models.Event.available_seats >= booking_data.quantity
@@ -303,18 +333,34 @@ def create_booking(
             detail="Not enough seats available"
         )
 
-    # Create the booking.
+    # Calculate total payment amount.
+    amount = round(event.ticket_price * booking_data.quantity, 2)
+
+    # Create pending booking.
     booking = models.Booking(
         user_id=current_user.id,
         event_id=booking_data.event_id,
         quantity=booking_data.quantity,
-        status="confirmed"
+        status="pending"
     )
 
     try:
         db.add(booking)
+        db.flush()
+
+        # Create pending payment linked to the booking.
+        payment = models.Payment(
+            booking_id=booking.id,
+            amount=amount,
+            status="pending"
+        )
+
+        db.add(payment)
         db.commit()
+
         db.refresh(booking)
+        db.refresh(payment)
+
     except Exception:
         db.rollback()
         raise
@@ -325,7 +371,12 @@ def create_booking(
         "event_id": booking.event_id,
         "quantity": booking.quantity,
         "status": booking.status,
-        "created_at": booking.created_at
+        "created_at": booking.created_at,
+        "payment": {
+            "id": payment.id,
+            "amount": payment.amount,
+            "status": payment.status
+        }
     }
 
 @app.get("/api/bookings/my")
@@ -348,6 +399,7 @@ def get_my_bookings(
         }
         for booking in bookings
     ]
+
 
 
 @app.delete("/api/bookings/{booking_id}")
@@ -373,8 +425,22 @@ def cancel_booking(
             detail="Booking is already cancelled"
         )
 
+    payment = db.query(models.Payment).filter(
+        models.Payment.booking_id == booking.id
+    ).first()
+
+    # Do not cancel a paid booking until a refund workflow exists.
+    if payment and payment.status == "success":
+        raise HTTPException(
+            status_code=409,
+            detail="Booking is already paid. Refund processing is required."
+        )
+
     try:
         booking.status = "cancelled"
+
+        if payment:
+            payment.status = "cancelled"
 
         db.query(models.Event).filter(
             models.Event.id == booking.event_id
@@ -393,3 +459,464 @@ def cancel_booking(
         raise
 
     return {"message": "Booking cancelled successfully"}
+
+@app.post("/api/payments/{payment_id}/success")
+def payment_success(
+    payment_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if os.getenv("APP_ENV", "development") == "production":
+        raise HTTPException(
+            status_code=403,
+            detail="Payment simulation is disabled in production"
+        )
+    payment = db.query(models.Payment).filter(
+        models.Payment.id == payment_id
+    ).first()
+
+    if not payment:
+        raise HTTPException(
+            status_code=404,
+            detail="Payment not found"
+        )
+
+    booking = db.query(models.Booking).filter(
+        models.Booking.id == payment.booking_id,
+        models.Booking.user_id == current_user.id
+    ).first()
+
+
+
+    if not booking:
+        raise HTTPException(
+            status_code=404,
+            detail="Booking not found"
+        )
+
+    if payment.status != "pending" or booking.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="Payment is not pending"
+        )
+
+    try:
+        payment.status = "success"
+        payment.payment_method = "simulation"
+        booking.status = "confirmed"
+
+        db.commit()
+        db.refresh(payment)
+        db.refresh(booking)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": "Payment successful",
+        "payment_id": payment.id,
+        "payment_status": payment.status,
+        "booking_id": booking.id,
+        "booking_status": booking.status
+    }
+
+@app.post("/api/payments/{payment_id}/failure")
+def payment_failure(
+    payment_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    if os.getenv("APP_ENV", "development") == "production":
+        raise HTTPException(
+            status_code=403,
+            detail="Payment simulation is disabled in production"
+        )
+    payment = db.query(models.Payment).filter(
+        models.Payment.id == payment_id
+    ).first()
+
+    if not payment:
+        raise HTTPException(
+            status_code=404,
+            detail="Payment not found"
+        )
+
+    booking = db.query(models.Booking).filter(
+        models.Booking.id == payment.booking_id,
+        models.Booking.user_id == current_user.id
+    ).first()
+
+    if not booking:
+        raise HTTPException(
+            status_code=404,
+            detail="Booking not found"
+        )
+
+    if payment.status != "pending" or booking.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="Payment is not pending"
+        )
+
+    try:
+        payment.status = "failed"
+        booking.status = "failed"
+
+        db.query(models.Event).filter(
+            models.Event.id == booking.event_id
+        ).update(
+            {
+                models.Event.available_seats:
+                    models.Event.available_seats + booking.quantity
+            },
+            synchronize_session=False
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": "Payment failed",
+        "payment_id": payment.id,
+        "payment_status": payment.status,
+        "booking_id": booking.id,
+        "booking_status": booking.status
+    }
+
+@app.post("/api/payments/{payment_id}/create-order")
+def create_razorpay_order(
+    payment_id: int,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    payment = db.query(models.Payment).filter(
+        models.Payment.id == payment_id
+    ).first()
+
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    booking = db.query(models.Booking).filter(
+        models.Booking.id == payment.booking_id
+    ).first()
+
+    if not booking or booking.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    if payment.status != "pending" or booking.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="Payment or booking is no longer pending"
+        )
+
+    key_id = os.getenv("RAZORPAY_KEY_ID")
+
+    # Reuse an existing order if one was already created.
+    if payment.razorpay_order_id:
+        return {
+            "payment_id": payment.id,
+            "order_id": payment.razorpay_order_id,
+            "amount": int(round(payment.amount * 100)),
+            "currency": "INR",
+            "key_id": key_id
+        }
+
+    try:
+        client = get_razorpay_client()
+
+        order = client.order.create({
+            "amount": int(round(payment.amount * 100)),
+            "currency": "INR",
+            "receipt": f"booking-{booking.id}-payment-{payment.id}"
+        })
+
+        payment.razorpay_order_id = order["id"]
+        db.commit()
+
+        return {
+            "payment_id": payment.id,
+            "order_id": order["id"],
+            "amount": order["amount"],
+            "currency": order["currency"],
+            "key_id": key_id
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        db.rollback()
+        print("RAZORPAY ORDER ERROR:", repr(e))
+        raise HTTPException(
+            status_code=502,
+            detail="Failed to create Razorpay order"
+        )
+def generate_ticket_qr(ticket_code: str) -> str:
+    qr = qrcode.make(ticket_code)
+
+    buffer = io.BytesIO()
+    qr.save(buffer, format="PNG")
+
+    return base64.b64encode(buffer.getvalue()).decode("utf-8")
+
+
+def send_ticket_email(
+    recipient: str,
+    booking_id: int,
+    tickets: list
+):
+    smtp_host = os.getenv("SMTP_HOST")
+    smtp_port = int(os.getenv("SMTP_PORT", "587"))
+    smtp_user = os.getenv("SMTP_USER")
+    smtp_password = os.getenv("SMTP_PASSWORD")
+
+    if not all([smtp_host, smtp_user, smtp_password]):
+        print(
+            f"Ticket email pending for {recipient}: "
+            "SMTP settings are not configured."
+        )
+        return "pending"
+
+    try:
+        message = EmailMessage()
+        message["Subject"] = f"Your Event Tickets - Booking #{booking_id}"
+        message["From"] = smtp_user
+        message["To"] = recipient
+
+        message.set_content(
+            f"""Hello!
+
+Your payment was successful.
+
+Booking ID: {booking_id}
+Number of tickets: {len(tickets)}
+
+Your ticket codes are:
+{chr(10).join(ticket['ticket_code'] for ticket in tickets)}
+
+Please present your QR codes at the event entrance.
+
+Thank you for booking with us!
+"""
+        )
+
+        for index, ticket in enumerate(tickets, start=1):
+            qr_image = base64.b64decode(ticket["qr_code_data"])
+
+            message.add_attachment(
+                qr_image,
+                maintype="image",
+                subtype="png",
+                filename=f"ticket_{index}.png"
+            )
+
+        with smtplib.SMTP(
+            smtp_host, smtp_port, timeout=10
+        ) as server:
+            server.starttls()
+            server.login(smtp_user, smtp_password)
+            server.send_message(message)
+
+        print(f"Ticket email sent successfully to {recipient}")
+        return "sent"
+
+    except Exception as e:
+        print(f"Ticket email failed for {recipient}: {e}")
+        return "failed"
+
+
+class TicketVerification(BaseModel):
+    ticket_code: str
+@app.post("/api/payments/verify")
+def verify_razorpay_payment(
+    payment_data: PaymentVerification,
+    background_tasks: BackgroundTasks,
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    payment = db.query(models.Payment).filter(
+        models.Payment.razorpay_order_id == payment_data.razorpay_order_id
+    ).first()
+
+    if not payment:
+        raise HTTPException(
+            status_code=404,
+            detail="Payment order not found"
+        )
+
+    booking = db.query(models.Booking).filter(
+        models.Booking.id == payment.booking_id
+    ).first()
+
+    if not booking or booking.user_id != current_user.id:
+        raise HTTPException(
+            status_code=404,
+            detail="Payment not found"
+        )
+
+    if payment.status != "pending" or booking.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="Payment or booking is no longer pending"
+        )
+
+    try:
+        client = get_razorpay_client()
+
+        client.utility.verify_payment_signature({
+            "razorpay_order_id": payment_data.razorpay_order_id,
+            "razorpay_payment_id": payment_data.razorpay_payment_id,
+            "razorpay_signature": payment_data.razorpay_signature
+        })
+
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid payment signature"
+        )
+
+    payment.status = "success"
+    payment.payment_method = "razorpay"
+    payment.transaction_id = payment_data.razorpay_payment_id
+
+    booking.status = "confirmed"
+
+    # Generate one digital ticket for each booked seat
+    for _ in range(booking.quantity):
+        ticket_code = uuid.uuid4().hex
+
+        ticket = models.Ticket(
+            booking_id=booking.id,
+            ticket_code=ticket_code,
+            qr_code_data=generate_ticket_qr(ticket_code),
+            is_used=False
+        )
+
+        db.add(ticket)
+
+    db.commit()
+    db.refresh(payment)
+    db.refresh(booking)
+
+    tickets = db.query(models.Ticket).filter(
+        models.Ticket.booking_id == booking.id
+    ).all()
+
+    ticket_data = [
+        {
+            "ticket_code": ticket.ticket_code,
+            "qr_code_data": ticket.qr_code_data
+        }
+        for ticket in tickets
+    ]
+
+    background_tasks.add_task(
+        send_ticket_email,
+        current_user.email,
+        booking.id,
+        ticket_data
+    )
+
+    return {
+        "message": "Payment verified successfully",
+        "payment_id": payment.id,
+        "payment_status": payment.status,
+        "booking_id": booking.id,
+        "booking_status": booking.status
+    }
+
+@app.get("/api/tickets/my")
+def get_my_tickets(
+    current_user: models.User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    tickets = (
+        db.query(models.Ticket)
+        .join(models.Booking)
+        .filter(models.Booking.user_id == current_user.id)
+        .all()
+    )
+
+    return [
+        {
+            "ticket_id": ticket.id,
+            "booking_id": ticket.booking_id,
+            "ticket_code": ticket.ticket_code,
+            "qr_code_data": ticket.qr_code_data,
+            "is_used": ticket.is_used,
+            "used_at": ticket.used_at,
+            "created_at": ticket.created_at
+        }
+        for ticket in tickets
+    ]
+@app.post("/api/tickets/verify")
+def verify_ticket(
+    ticket_data: TicketVerification,
+    current_admin: models.User = Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    ticket = db.query(models.Ticket).filter(
+        models.Ticket.ticket_code == ticket_data.ticket_code
+    ).first()
+
+    if not ticket:
+        raise HTTPException(
+            status_code=404,
+            detail="Ticket not found"
+        )
+
+    if ticket.is_used:
+        raise HTTPException(
+            status_code=409,
+            detail="Ticket has already been used"
+        )
+
+    booking = db.query(models.Booking).filter(
+        models.Booking.id == ticket.booking_id,
+        models.Booking.status == "confirmed"
+    ).first()
+
+    if not booking:
+        raise HTTPException(
+            status_code=400,
+            detail="Booking is not confirmed"
+        )
+
+    payment = db.query(models.Payment).filter(
+        models.Payment.booking_id == booking.id,
+        models.Payment.status == "success"
+    ).first()
+
+    if not payment:
+        raise HTTPException(
+            status_code=400,
+            detail="Payment is not successful"
+        )
+
+    updated = db.query(models.Ticket).filter(
+        models.Ticket.id == ticket.id,
+        models.Ticket.is_used == False
+    ).update({
+        "is_used": True,
+        "used_at": datetime.utcnow()
+    })
+
+    if updated == 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Ticket has already been used"
+        )
+
+    db.commit()
+
+    return {
+        "message": "Ticket verified successfully",
+        "ticket_code": ticket.ticket_code,
+        "booking_id": booking.id,
+        "is_used": True
+    }
