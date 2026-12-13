@@ -1,5 +1,6 @@
 
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,15 @@ from app.security import (
 )
 load_dotenv()
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"https://.*-5173\.app\.github\.dev",
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 def get_razorpay_client():
     key_id = os.getenv("RAZORPAY_KEY_ID")
@@ -584,7 +594,17 @@ def get_my_bookings(
             "quantity": booking.quantity,
             "status": booking.status,
             "created_at": booking.created_at,
-            "total_price": booking.total_price
+            "total_price": booking.total_price,
+            "payment_id": (
+                db.query(models.Payment.id)
+                .filter(models.Payment.booking_id == booking.id)
+                .scalar()
+            ),
+            "payment_status": (
+                db.query(models.Payment.status)
+                .filter(models.Payment.booking_id == booking.id)
+                .scalar()
+            )
         }
         for booking in bookings
     ]
