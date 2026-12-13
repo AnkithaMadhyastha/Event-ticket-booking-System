@@ -276,7 +276,7 @@ python -m pytest -q
 
 ### Backend Test Results
 
-**Latest verified result: 83 tests passed.**
+**Latest verified result: 91 tests passed.**
 
 The tests cover:
 
