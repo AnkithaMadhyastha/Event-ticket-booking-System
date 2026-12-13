@@ -1615,3 +1615,81 @@ def test_assignment_cancel_route_restores_seats(
 
     assert event.available_seats == 10
     db.close()
+
+
+def test_cannot_book_past_event_and_seats_remain_unchanged(
+    booking_client, user_headers
+):
+    db = next(app.dependency_overrides[get_db]())
+    event_id = create_test_event(db, seats=10)
+
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id
+    ).first()
+    event.event_date = datetime.now() - timedelta(days=1)
+    db.commit()
+    db.close()
+
+    response = booking_client.post(
+        f"/api/events/{event_id}/book",
+        headers=user_headers,
+        json={"tickets": 2}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Cannot book tickets for past events"
+
+    db = next(app.dependency_overrides[get_db]())
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id
+    ).first()
+
+    assert event.available_seats == 10
+    db.close()
+
+
+def test_cannot_cancel_booking_after_event_starts(
+    booking_client, user_headers
+):
+    db = next(app.dependency_overrides[get_db]())
+    event_id = create_test_event(db, seats=10)
+    db.close()
+
+    booking_response = booking_client.post(
+        f"/api/events/{event_id}/book",
+        headers=user_headers,
+        json={"tickets": 2}
+    )
+
+    assert booking_response.status_code == 201
+    booking_id = booking_response.json()["id"]
+
+    db = next(app.dependency_overrides[get_db]())
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id
+    ).first()
+    event.event_date = datetime.now() - timedelta(hours=1)
+    db.commit()
+    db.close()
+
+    response = booking_client.post(
+        f"/api/bookings/{booking_id}/cancel",
+        headers=user_headers
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Cannot cancel booking after the event has started"
+    )
+
+    db = next(app.dependency_overrides[get_db]())
+    event = db.query(models.Event).filter(
+        models.Event.id == event_id
+    ).first()
+    booking = db.query(models.Booking).filter(
+        models.Booking.id == booking_id
+    ).first()
+
+    assert event.available_seats == 8
+    assert booking.status == "pending"
+    db.close()

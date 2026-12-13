@@ -622,3 +622,179 @@ def test_search_events_by_venue(event_client, admin_headers):
     assert response.status_code == 200
     assert len(response.json()) == 1
     assert response.json()[0]["venue"] == "Bengaluru"
+
+
+def test_admin_can_add_event_seats(event_client, admin_headers):
+    client, _ = event_client
+
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "ADDSEATS2027",
+            "title": "Seat Addition Test",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    assert create_response.status_code == 201
+    event_id = create_response.json()["id"]
+
+    response = client.post(
+        f"/api/events/{event_id}/add-seats",
+        headers=admin_headers,
+        json={"seats": 50}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["message"] == "Seats added successfully"
+    assert response.json()["total_seats"] == 150
+    assert response.json()["available_seats"] == 150
+
+
+def test_normal_user_cannot_add_event_seats(
+    event_client, admin_headers
+):
+    client, TestingSessionLocal = event_client
+
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "USERSEATS2027",
+            "title": "User Seat Test",
+            "venue": "Mysuru",
+            "category": "workshop",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 300
+        }
+    )
+
+    assert create_response.status_code == 201
+    event_id = create_response.json()["id"]
+
+    db = TestingSessionLocal()
+    user = models.User(
+        email="normaluser@example.com",
+        hashed_password=hash_password("password123"),
+        is_admin=False
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token({"sub": str(user.id)})
+    db.close()
+
+    response = client.post(
+        f"/api/events/{event_id}/add-seats",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"seats": 50}
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("seats", [0, -5])
+def test_add_event_seats_rejects_non_positive_values(
+    event_client, admin_headers, seats
+):
+    client, _ = event_client
+
+    create_response = client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "INVALIDSEATS2027",
+            "title": "Invalid Seat Test",
+            "venue": "Udupi",
+            "category": "conference",
+            "event_date": "2027-07-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 400
+        }
+    )
+
+    assert create_response.status_code == 201
+    event_id = create_response.json()["id"]
+
+    response = client.post(
+        f"/api/events/{event_id}/add-seats",
+        headers=admin_headers,
+        json={"seats": seats}
+    )
+
+    assert response.status_code == 422
+
+
+def test_event_list_returns_only_upcoming_events(event_client):
+    from datetime import datetime, timedelta
+
+    client, TestingSessionLocal = event_client
+    db = TestingSessionLocal()
+
+    past_event = models.Event(
+        event_code="PAST2026",
+        title="Past Event",
+        venue="Bengaluru",
+        category="conference",
+        event_date=datetime.now() - timedelta(days=2),
+        total_seats=100,
+        available_seats=100,
+        ticket_price=500
+    )
+
+    future_event = models.Event(
+        event_code="FUTURE2027",
+        title="Future Event",
+        venue="Mysuru",
+        category="conference",
+        event_date=datetime.now() + timedelta(days=10),
+        total_seats=100,
+        available_seats=100,
+        ticket_price=500
+    )
+
+    db.add_all([past_event, future_event])
+    db.commit()
+    db.close()
+
+    response = client.get("/api/events")
+
+    assert response.status_code == 200
+    event_codes = [event["event_code"] for event in response.json()]
+    assert "FUTURE2027" in event_codes
+    assert "PAST2026" not in event_codes
+
+
+def test_event_list_can_include_past_events(event_client):
+    from datetime import datetime, timedelta
+
+    client, TestingSessionLocal = event_client
+    db = TestingSessionLocal()
+
+    past_event = models.Event(
+        event_code="ADMINPAST2026",
+        title="Admin Past Event",
+        venue="Udupi",
+        category="conference",
+        event_date=datetime.now() - timedelta(days=2),
+        total_seats=100,
+        available_seats=100,
+        ticket_price=500
+    )
+
+    db.add(past_event)
+    db.commit()
+    db.close()
+
+    response = client.get("/api/events?include_past=true")
+
+    assert response.status_code == 200
+    event_codes = [event["event_code"] for event in response.json()]
+    assert "ADMINPAST2026" in event_codes

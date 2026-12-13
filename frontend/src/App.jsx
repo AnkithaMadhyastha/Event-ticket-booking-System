@@ -373,7 +373,7 @@ export default function App() {
     setAdminLoading(true)
     setAdminMessage('')
     try {
-      const response = await api.get('/api/events')
+      const response = await api.get('/api/events', { params: { include_past: true } })
       setAdminEvents(response.data)
     } catch (error) {
       setAdminMessage(
@@ -764,10 +764,20 @@ export default function App() {
                     </div>
                     <button
                       onClick={() => handleBookNow(event)}
-                      disabled={bookingLoading}
-                      className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                      disabled={
+                        bookingLoading ||
+                        event.available_seats <= 0 ||
+                        new Date(event.event_date) <= new Date()
+                      }
+                      className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {bookingLoading ? 'Please wait...' : 'Book now'}
+                      {bookingLoading
+                        ? 'Please wait...'
+                        : event.available_seats <= 0
+                          ? 'Sold out'
+                          : new Date(event.event_date) <= new Date()
+                            ? 'Event ended'
+                            : 'Book now'}
                       <ArrowRight className="ml-1 inline" size={16} />
                     </button>
                   </div>

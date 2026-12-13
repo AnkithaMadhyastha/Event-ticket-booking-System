@@ -155,8 +155,16 @@ def get_my_profile(
     }
 
 @app.get("/api/events")
-def get_events(db: Session = Depends(get_db)):
-    events = db.query(models.Event).all()
+def get_events(
+    include_past: bool = False,
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Event)
+
+    if not include_past:
+        query = query.filter(models.Event.event_date >= datetime.now())
+
+    events = query.order_by(models.Event.event_date.asc()).all()
 
     return [
         {
