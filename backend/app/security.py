@@ -7,7 +7,17 @@ from jose import jwt
 
 password_hash = PasswordHash.recommended()
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-secret-key")
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").lower()
+
+SECRET_KEY = os.getenv("SECRET_KEY")
+
+if not SECRET_KEY:
+    if ENVIRONMENT == "production":
+        raise RuntimeError(
+            "SECRET_KEY must be configured in production"
+        )
+
+    SECRET_KEY = "dev-only-change-this-secret-key"
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 

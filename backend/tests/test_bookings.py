@@ -676,17 +676,6 @@ def test_available_seats_never_become_negative(booking_client, user_headers):
 
     db.close()
 
-
-def test_payment_success_confirms_booking(booking_client, user_headers):
-    response = booking_client.post(
-        "/api/bookings",
-        headers=user_headers,
-        json={"event_id": 1, "quantity": 2}
-    )
-
-    # Event 1 does not exist yet, so create an event first.
-
-
 def create_test_event(db, price=500.0, seats=100):
     event = models.Event(
         event_code=f"TEST{int(datetime.now().timestamp() * 1000000)}",
@@ -932,6 +921,45 @@ def test_razorpay_invalid_signature_rejected(booking_client, user_headers):
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid payment signature"
+def test_razorpay_verification_rejects_blank_fields(
+    booking_client, user_headers
+):
+    response = booking_client.post(
+        "/api/payments/verify",
+        json={
+            "razorpay_order_id": "   ",
+            "razorpay_payment_id": "pay_test",
+            "razorpay_signature": "signature_test"
+        },
+        headers=user_headers
+    )
+
+    assert response.status_code == 422
+def test_razorpay_verification_rejects_blank_payment_id_and_signature(
+    booking_client, user_headers
+):
+    payloads = [
+        {
+            "razorpay_order_id": "order_test",
+            "razorpay_payment_id": "   ",
+            "razorpay_signature": "signature_test"
+        },
+        {
+            "razorpay_order_id": "order_test",
+            "razorpay_payment_id": "pay_test",
+            "razorpay_signature": "   "
+        }
+    ]
+
+    for payload in payloads:
+        response = booking_client.post(
+            "/api/payments/verify",
+            json=payload,
+            headers=user_headers
+        )
+
+        assert response.status_code == 422
+
 def test_razorpay_order_creation(booking_client, user_headers):
     db = next(app.dependency_overrides[get_db]())
     event_id = create_test_event(db, price=500.0)

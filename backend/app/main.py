@@ -1,23 +1,21 @@
 
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
-
-from datetime import datetime
+import os
+from dotenv import load_dotenv
+load_dotenv()
+from datetime import datetime, timezone
 from pydantic import Field
 from app.dependencies import get_current_admin
 from app.models import Booking
-import os
 import razorpay
-from dotenv import load_dotenv
 import qrcode
 import io
 import base64
 import uuid
 import smtplib
-import os
-import base64
 
 from email.message import EmailMessage
 from fastapi import BackgroundTasks
@@ -30,7 +28,7 @@ from app.security import (
     verify_password,
     create_access_token
 )
-load_dotenv()
+
 app = FastAPI()
 
 app.add_middleware(
@@ -87,9 +85,20 @@ class EventUpdate(BaseModel):
     ticket_price: float | None = Field(default=None, ge=0)
 
 class PaymentVerification(BaseModel):
-    razorpay_order_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
+    razorpay_order_id: str = Field(min_length=1)
+    razorpay_payment_id: str = Field(min_length=1)
+    razorpay_signature: str = Field(min_length=1)
+
+    @field_validator(
+        "razorpay_order_id",
+        "razorpay_payment_id",
+        "razorpay_signature"
+    )
+    @classmethod
+    def reject_blank_values(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Payment fields cannot be blank")
+        return value
 
 class AddSeatsRequest(BaseModel):
     seats: int = Field(gt=0)
@@ -1128,7 +1137,7 @@ def verify_ticket(
         models.Ticket.is_used == False
     ).update({
         "is_used": True,
-        "used_at": datetime.utcnow()
+        "used_at": datetime.now(timezone.utc).replace(tzinfo=None)
     })
 
     if updated == 0:

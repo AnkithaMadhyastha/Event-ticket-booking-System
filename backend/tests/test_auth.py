@@ -1,4 +1,6 @@
-
+import os
+import subprocess
+import sys
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -172,3 +174,86 @@ def test_registration_rejects_short_password(client):
     )
 
     assert response.status_code == 422
+
+def test_registration_stores_hashed_password(client):
+    from app.models import User
+    from app.dependencies import get_db
+    from app.security import verify_password
+
+    client.post(
+        "/api/auth/register",
+        json={
+            "email": "hashcheck@example.com",
+            "password": "secret123"
+        }
+    )
+
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+
+    try:
+        user = db.query(User).filter(
+            User.email == "hashcheck@example.com"
+        ).first()
+
+        assert user is not None
+        assert user.hashed_password != "secret123"
+        assert verify_password("secret123", user.hashed_password)
+    finally:
+        db.close()
+        db_generator.close()
+def test_protected_profile_rejects_expired_token(client):
+    from datetime import datetime, timedelta, timezone
+    from jose import jwt
+    from app.security import SECRET_KEY, ALGORITHM
+
+    expired_token = jwt.encode(
+        {
+            "sub": "1",
+            "exp": datetime.now(timezone.utc) - timedelta(minutes=5)
+        },
+        SECRET_KEY,
+        algorithm=ALGORITHM
+    )
+
+    response = client.get(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {expired_token}"}
+    )
+
+    assert response.status_code == 401
+
+def test_production_requires_secret_key():
+    env = os.environ.copy()
+    env["ENVIRONMENT"] = "production"
+    env.pop("SECRET_KEY", None)
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import app.security"],
+        env=env,
+        capture_output=True,
+        text=True
+    )
+
+    assert result.returncode != 0
+    assert "SECRET_KEY must be configured in production" in result.stderr
+
+
+def test_development_allows_default_secret_key():
+    env = os.environ.copy()
+    env["ENVIRONMENT"] = "development"
+    env.pop("SECRET_KEY", None)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.security import SECRET_KEY; "
+            "assert SECRET_KEY == 'dev-only-change-this-secret-key'"
+        ],
+        env=env,
+        capture_output=True,
+        text=True
+    )
+
+    assert result.returncode == 0, result.stderr

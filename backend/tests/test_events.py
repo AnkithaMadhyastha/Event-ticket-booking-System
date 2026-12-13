@@ -798,3 +798,211 @@ def test_event_list_can_include_past_events(event_client):
     assert response.status_code == 200
     event_codes = [event["event_code"] for event in response.json()]
     assert "ADMINPAST2026" in event_codes
+
+def test_search_events_by_category(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "AIWORKSHOP2027",
+            "title": "AI Workshop",
+            "venue": "Bengaluru",
+            "category": "workshop",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "MUSICFEST2027",
+            "title": "Music Festival",
+            "venue": "Mysuru",
+            "category": "festival",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 800
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={"category": "workshop"}
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["category"] == "workshop"
+
+def test_search_events_by_minimum_price(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "BUDGET2027",
+            "title": "Budget Workshop",
+            "venue": "Bengaluru",
+            "category": "workshop",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 200
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "PREMIUM2027",
+            "title": "Premium Conference",
+            "venue": "Mysuru",
+            "category": "conference",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 1000
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={"min_price": 500}
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["ticket_price"] == 1000
+
+def test_search_events_by_maximum_price(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "ECONOMY2027",
+            "title": "Economy Workshop",
+            "venue": "Bengaluru",
+            "category": "workshop",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 200
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "LUXURY2027",
+            "title": "Luxury Conference",
+            "venue": "Mysuru",
+            "category": "conference",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 1000
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={"max_price": 500}
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["ticket_price"] == 200
+
+def test_search_events_by_date_range(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "MAY2027",
+            "title": "May Technology Summit",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "JUNE2027",
+            "title": "June Music Festival",
+            "venue": "Mysuru",
+            "category": "festival",
+            "event_date": "2027-06-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 800
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={
+            "start_date": "2027-05-01T00:00:00",
+            "end_date": "2027-05-31T23:59:59"
+        }
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["title"] == "May Technology Summit"
+def test_search_events_with_combined_filters(event_client, admin_headers):
+    client, _ = event_client
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "COMBINED2027",
+            "title": "AI Conference",
+            "venue": "Bengaluru",
+            "category": "conference",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 500
+        }
+    )
+
+    client.post(
+        "/api/events",
+        headers=admin_headers,
+        json={
+            "event_code": "OTHER2027",
+            "title": "Music Festival",
+            "venue": "Mysuru",
+            "category": "festival",
+            "event_date": "2027-05-15T10:00:00",
+            "total_seats": 100,
+            "ticket_price": 800
+        }
+    )
+
+    response = client.get(
+        "/api/events/search",
+        params={
+            "category": "conference",
+            "min_price": 300,
+            "max_price": 700,
+            "start_date": "2027-05-01T00:00:00",
+            "end_date": "2027-05-31T23:59:59"
+        }
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["event_code"] == "COMBINED2027"

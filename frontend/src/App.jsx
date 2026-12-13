@@ -321,6 +321,16 @@ export default function App() {
     }
   }
 
+
+  const scrollToPanel = (id) => {
+    window.setTimeout(() => {
+      document.getElementById(id)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    }, 100)
+  }
+
   const handleShowBookings = async () => {
     if (!localStorage.getItem('eventify_token')) {
       setAuthMode('login')
@@ -332,7 +342,10 @@ export default function App() {
       const response = await api.get('/api/bookings/me')
       setMyBookings(response.data)
       setShowBookings(true)
+      setShowTickets(false)
+      setShowAdminDashboard(false)
       setBookingMessage('')
+      scrollToPanel('my-bookings')
     } catch (error) {
       setBookingMessage(
         error.response?.data?.detail || 'Could not load bookings.'
@@ -352,13 +365,24 @@ export default function App() {
       setMyTickets(response.data)
       setShowTickets(true)
       setShowBookings(false)
+      setShowAdminDashboard(false)
       setBookingMessage('')
+      scrollToPanel('my-tickets')
     } catch (error) {
       setBookingMessage(
         error.response?.data?.detail || 'Could not load tickets.'
       )
     }
   }
+
+  const openAdminDashboard = () => {
+    setShowAdminDashboard(true)
+    setShowBookings(false)
+    setShowTickets(false)
+    loadAdminEvents()
+    scrollToPanel('admin-dashboard')
+  }
+
 
   const handleLogout = () => {
     localStorage.removeItem('eventify_token')
@@ -384,12 +408,6 @@ export default function App() {
     }
   }
 
-  const openAdminDashboard = () => {
-    setShowAdminDashboard(true)
-    setShowBookings(false)
-    setShowTickets(false)
-    loadAdminEvents()
-  }
 
   const handleSaveAdminEvent = async (e) => {
     e.preventDefault()
@@ -586,20 +604,77 @@ export default function App() {
           </button>
         </div>
 
-        {mobileMenu && (
+                {mobileMenu && (
           <div className="flex flex-col gap-4 border-t px-6 py-4 md:hidden">
             <a href="#events" onClick={() => setMobileMenu(false)}>Explore Events</a>
             <a href="#about" onClick={() => setMobileMenu(false)}>About</a>
+            <a href="#footer" onClick={() => setMobileMenu(false)}>Contact</a>
+
             {loggedInEmail ? (
-              <button onClick={handleLogout} className="rounded-xl bg-violet-600 px-4 py-2 text-white">
-                Logout
-              </button>
+              <>
+                <button
+                  onClick={() => {
+                    setMobileMenu(false)
+                    handleShowBookings()
+                  }}
+                  className="rounded-xl border px-4 py-2"
+                >
+                  My Bookings
+                </button>
+
+                <button
+                  onClick={() => {
+                    setMobileMenu(false)
+                    handleShowTickets()
+                  }}
+                  className="rounded-xl border px-4 py-2"
+                >
+                  My Tickets
+                </button>
+
+                {isAdmin && (
+                  <button
+                    onClick={() => {
+                      setMobileMenu(false)
+                      openAdminDashboard()
+                    }}
+                    className="rounded-xl border px-4 py-2"
+                  >
+                    Admin Dashboard
+                  </button>
+                )}
+
+                <button
+                  onClick={() => {
+                    setMobileMenu(false)
+                    handleLogout()
+                  }}
+                  className="rounded-xl bg-violet-600 px-4 py-2 text-white"
+                >
+                  Logout
+                </button>
+              </>
             ) : (
               <>
-                <button onClick={() => { setAuthMode('login'); setAuthMessage(''); setMobileMenu(false) }} className="rounded-xl border px-4 py-2">
+                <button
+                  onClick={() => {
+                    setAuthMode('login')
+                    setAuthMessage('')
+                    setMobileMenu(false)
+                  }}
+                  className="rounded-xl border px-4 py-2"
+                >
                   Login
                 </button>
-                <button onClick={() => { setAuthMode('register'); setAuthMessage(''); setMobileMenu(false) }} className="rounded-xl bg-violet-600 px-4 py-2 text-white">
+
+                <button
+                  onClick={() => {
+                    setAuthMode('register')
+                    setAuthMessage('')
+                    setMobileMenu(false)
+                  }}
+                  className="rounded-xl bg-violet-600 px-4 py-2 text-white"
+                >
                   Register
                 </button>
               </>
@@ -801,7 +876,7 @@ export default function App() {
         )}
 
         {showBookings && (
-          <section className="mx-auto max-w-5xl px-6 py-12">
+          <section id="my-bookings" className="mx-auto max-w-5xl scroll-mt-24 px-6 py-12">
             <div className="flex items-center justify-between">
               <h2 className="text-3xl font-black">My Bookings</h2>
               <button onClick={() => setShowBookings(false)} className="rounded-lg border px-4 py-2">
@@ -841,7 +916,7 @@ export default function App() {
         )}
 
         {showTickets && (
-          <section className="mx-auto max-w-5xl px-6 py-12">
+          <section id="my-tickets" className="mx-auto max-w-5xl scroll-mt-24 px-6 py-12">
             <div className="flex items-center justify-between">
               <h2 className="text-3xl font-black">My Tickets</h2>
               <button
@@ -1116,21 +1191,101 @@ export default function App() {
           </section>
         )}
 
-        <section id="about" className="bg-violet-50 px-6 py-16">
-          <div className="mx-auto max-w-5xl text-center">
-            <h2 className="text-3xl font-black md:text-4xl">Your next great experience is waiting.</h2>
-            <p className="mx-auto mt-4 max-w-2xl text-slate-600">
-              Find events, reserve tickets, and keep all your bookings organized in one place.
-            </p>
+
+        <section id="about" className="bg-violet-50 px-6 py-20">
+          <div className="mx-auto max-w-6xl">
+            <div className="text-center">
+              <p className="font-bold uppercase tracking-widest text-violet-600">
+                About Eventify
+              </p>
+              <h2 className="mt-3 text-3xl font-black text-slate-900 md:text-5xl">
+                Making Every Event Memorable
+              </h2>
+              <p className="mx-auto mt-5 max-w-3xl text-lg leading-8 text-slate-600">
+                Eventify is an event ticket booking platform that makes
+                discovering events and reserving tickets simple and convenient.
+                Explore exciting experiences, book your seats, and manage your
+                tickets from one place.
+              </p>
+            </div>
+
+            <div className="mt-14 grid gap-6 md:grid-cols-3">
+              <div className="rounded-2xl bg-white p-8 shadow-sm">
+                <div className="text-4xl">🎫</div>
+                <h3 className="mt-5 text-xl font-bold text-slate-900">
+                  Easy Booking
+                </h3>
+                <p className="mt-3 leading-7 text-slate-600">
+                  Browse upcoming events, select your seats, and reserve
+                  tickets with ease.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-white p-8 shadow-sm">
+                <div className="text-4xl">🔒</div>
+                <h3 className="mt-5 text-xl font-bold text-slate-900">
+                  Secure Payments
+                </h3>
+                <p className="mt-3 leading-7 text-slate-600">
+                  Complete your ticket payment through the integrated
+                  payment workflow.
+                </p>
+              </div>
+
+              <div className="rounded-2xl bg-white p-8 shadow-sm">
+                <div className="text-4xl">📱</div>
+                <h3 className="mt-5 text-xl font-bold text-slate-900">
+                  Manage Tickets
+                </h3>
+                <p className="mt-3 leading-7 text-slate-600">
+                  View your bookings, access your tickets, and keep your
+                  event details organized.
+                </p>
+              </div>
+            </div>
           </div>
         </section>
       </main>
 
-      <footer id="footer" className="bg-slate-950 px-6 py-10 text-center text-sm text-slate-400">
-        <p className="text-xl font-black text-white">Eventify<span className="text-violet-400">.</span></p>
-        <p className="mt-3">Discover. Book. Experience.</p>
-        <p className="mt-5">© 2026 Eventify. All rights reserved.</p>
+      <footer id="footer" className="bg-slate-950 px-6 py-14 text-slate-300">
+        <div className="mx-auto grid max-w-6xl gap-10 md:grid-cols-3">
+          <div>
+            <p className="text-3xl font-black text-white">
+              Eventify<span className="text-violet-400">.</span>
+            </p>
+            <p className="mt-4 max-w-sm leading-7 text-slate-400">
+              Discover exciting experiences, book your tickets, and make
+              every moment count.
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-lg font-bold text-white">Quick Links</h3>
+            <div className="mt-4 flex flex-col gap-3">
+              <a href="#events" className="hover:text-violet-400">Explore Events</a>
+              <a href="#about" className="hover:text-violet-400">About Us</a>
+              <a href="#footer" className="hover:text-violet-400">Contact</a>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-lg font-bold text-white">Need Help?</h3>
+            <p className="mt-4 leading-7 text-slate-400">
+              For booking assistance, check My Bookings. For ticket details,
+              visit My Tickets after logging in.
+            </p>
+            <p className="mt-3 text-sm text-violet-300">
+              We're here to make your event experience easier.
+            </p>
+          </div>
+        </div>
+
+        <div className="mx-auto mt-12 max-w-6xl border-t border-slate-800 pt-6 text-center text-sm text-slate-500">
+          © 2026 Eventify. All rights reserved.
+          <p className="mt-2">Discover. Book. Experience.</p>
+        </div>
       </footer>
+
 
       {authMode && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 px-4">
